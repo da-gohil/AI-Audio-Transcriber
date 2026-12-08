@@ -41,6 +41,28 @@ describe("AudioUploader", () => {
     expect(body.get("file").name).toBe("clip.mp3");
   });
 
+  it("locks the file input while transcribing", async () => {
+    let finish;
+    axios.post.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    render(<AudioUploader />);
+    selectFile(new File(["x"], "clip.mp3", { type: "audio/mpeg" }));
+    fireEvent.click(transcribeButton());
+
+    expect(screen.getByLabelText(/audio file/i)).toBeDisabled();
+    finish({ data: { text: "done" } });
+    expect(await screen.findByText("done")).toBeInTheDocument();
+    expect(screen.getByLabelText(/audio file/i)).toBeEnabled();
+  });
+
+  it("says when no speech was detected", async () => {
+    axios.post.mockResolvedValue({ data: { text: "" } });
+    render(<AudioUploader />);
+    selectFile(new File(["x"], "silence.wav", { type: "audio/wav" }));
+    fireEvent.click(transcribeButton());
+
+    expect(await screen.findByText("(No speech detected)")).toBeInTheDocument();
+  });
+
   it("shows the server's error detail", async () => {
     axios.post.mockRejectedValue({ response: { data: { detail: "Uploaded file is empty." } } });
     render(<AudioUploader />);

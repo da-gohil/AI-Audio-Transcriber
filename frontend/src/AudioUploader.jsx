@@ -20,7 +20,7 @@ function validate(file) {
 
 export default function AudioUploader() {
   const [file, setFile] = useState(null);
-  const [transcript, setTranscript] = useState("");
+  const [transcript, setTranscript] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -29,7 +29,7 @@ export default function AudioUploader() {
     const validationError = selected && validate(selected);
     setError(validationError ?? "");
     setFile(validationError ? null : selected);
-    setTranscript("");
+    setTranscript(null);
   };
 
   const handleTranscribe = async () => {
@@ -38,7 +38,7 @@ export default function AudioUploader() {
 
     setLoading(true);
     setError("");
-    setTranscript("");
+    setTranscript(null);
     try {
       const { data } = await axios.post(`${API_URL}/api/transcribe`, formData);
       setTranscript(data.text);
@@ -55,7 +55,7 @@ export default function AudioUploader() {
 
       <div className="file-input-wrapper">
         <label htmlFor="audio-file">Audio file (max {MAX_FILE_SIZE_MB} MB)</label>
-        <input id="audio-file" type="file" accept={ACCEPT} onChange={handleFileChange} />
+        <input id="audio-file" type="file" accept={ACCEPT} onChange={handleFileChange} disabled={loading} />
       </div>
 
       <button
@@ -80,7 +80,11 @@ export default function AudioUploader() {
 
       <h2 className="result-title-simple">Transcription Result</h2>
       <div className="transcript-box-simple" aria-live="polite">
-        {transcript || <span className="placeholder">The transcript will appear here.</span>}
+        {transcript === null ? (
+          <span className="placeholder">The transcript will appear here.</span>
+        ) : (
+          transcript || <span className="placeholder">(No speech detected)</span>
+        )}
       </div>
     </main>
   );
