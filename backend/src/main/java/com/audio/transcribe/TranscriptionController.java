@@ -54,6 +54,10 @@ public class TranscriptionController {
         if (file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uploaded file is empty.");
         }
+        if (language != null && !language.matches("[a-z]{2}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "language must be a 2-letter ISO-639-1 code, e.g. \"en\".");
+        }
         String extension = StringUtils.getFilenameExtension(file.getOriginalFilename());
         if (extension == null || !SUPPORTED_EXTENSIONS.contains(extension.toLowerCase(Locale.ROOT))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

@@ -86,6 +86,15 @@ class TranscriptionControllerTest {
     }
 
     @Test
+    void rejectsInvalidLanguage() throws Exception {
+        mockMvc.perform(multipart("/api/transcribe").file(audio("clip.mp3", new byte[]{1})).param("language", "english"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("language must be a 2-letter ISO-639-1 code, e.g. \"en\"."));
+
+        verify(transcriptionModel, never()).call(any(AudioTranscriptionPrompt.class));
+    }
+
+    @Test
     void allowsConfiguredCorsOrigin() throws Exception {
         when(transcriptionModel.call(any(AudioTranscriptionPrompt.class)))
                 .thenReturn(new AudioTranscriptionResponse(new AudioTranscription("ok")));
