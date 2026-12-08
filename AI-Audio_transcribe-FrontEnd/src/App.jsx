@@ -1,14 +1,6 @@
 import './App.css';
 import AudioUploader from './AudioUploader';
 
-
-
-function App() {
-  return (
-    <div className="app-wrapper">
-      <AudioUploader />
-    </div>
-  );
+export default function App() {
+  return <AudioUploader />;
 }
-
-export default App;

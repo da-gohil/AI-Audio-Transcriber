@@ -38,11 +38,12 @@ h1 {
     padding-top: 15px;
 }
 
-/* File Input Wrapper (to center the native button) */
 .file-input-wrapper {
     margin-bottom: 20px;
     display: flex;
-    justify-content: center;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
 }
 
 /* Upload and Transcribe Button */
@@ -80,12 +81,10 @@ h1 {
     line-height: 1.5;
 }
 
-.transcript-box-simple p {
-    margin: 0 0 10px 0;
+.transcript-box-simple .placeholder {
+    color: #666;
 }
 
-.transcript-box-simple small {
-    display: block;
-    color: #666;
-    margin-top: 10px;
+.error-message {
+    color: #b00020;
 }
