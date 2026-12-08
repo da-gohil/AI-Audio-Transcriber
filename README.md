@@ -48,7 +48,7 @@ Errors are returned as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) proble
 
 | Status | When |
 |--------|------|
-| 400 | Empty file or unsupported file type |
+| 400 | Empty file, unsupported file type, or invalid `language` |
 | 413 | File larger than 25 MB |
 | 502 | OpenAI request failed (bad key, outage, timeout) |
 
