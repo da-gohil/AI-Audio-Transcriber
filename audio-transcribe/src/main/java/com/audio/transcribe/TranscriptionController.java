@@ -1,88 +1,85 @@
 package com.audio.transcribe;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.audio.transcription.AudioTranscriptionPrompt;
-import org.springframework.ai.audio.transcription.AudioTranscriptionResponse;
 import org.springframework.ai.openai.OpenAiAudioTranscriptionModel;
 import org.springframework.ai.openai.OpenAiAudioTranscriptionOptions;
-import org.springframework.ai.openai.api.OpenAiAudioApi;
+import org.springframework.ai.retry.NonTransientAiException;
+import org.springframework.ai.retry.TransientAiException;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping; // Used for handling file uploads (POST requests)
+import org.springframework.http.ProblemDetail;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.Set;
 
-/**
- * REST Controller responsible for handling audio transcription requests.
- * It uses the Spring AI library to communicate with the OpenAI Whisper model.
- */
+/** Transcribes uploaded audio files with OpenAI Whisper. */
 @RestController
-@RequestMapping("/api/transcribe") // Base URL for all endpoints in this controller
+@RequestMapping("/api/transcribe")
 public class TranscriptionController {
 
-    // This is the core component from Spring AI that talks to the OpenAI service.
-    // By using dependency injection, this instance is pre-configured by application.properties.
+    /** File types accepted by the Whisper API. */
+    static final Set<String> SUPPORTED_EXTENSIONS =
+            Set.of("flac", "m4a", "mp3", "mp4", "mpeg", "mpga", "oga", "ogg", "wav", "webm");
+
+    private static final Logger log = LoggerFactory.getLogger(TranscriptionController.class);
+
     private final OpenAiAudioTranscriptionModel transcriptionModel;
 
-    /**
-     * Constructor for the TranscriptionController. Spring Boot automatically injects the
-     * OpenAiAudioTranscriptionModel, configured using the properties in application.properties.
-     *
-     * @param transcriptionModel The auto-configured OpenAI transcription model.
-     */
-    // The previous manual initialization is removed to leverage Spring Boot auto-configuration.
     public TranscriptionController(OpenAiAudioTranscriptionModel transcriptionModel) {
-        // The model is now automatically configured with 'whisper-1' and 'json'
-        // based on the settings in your configuration file.
         this.transcriptionModel = transcriptionModel;
     }
 
+    public record TranscriptionResponse(String text) {}
+
     /**
-     * Handles the file upload and orchestrates the audio transcription process.
-     *
-     * @param file The audio file sent by the client, captured as a MultipartFile.
-     * @return A ResponseEntity containing the transcribed text (which will be JSON) and the HTTP status code (200 OK).
-     * @throws IOException if there is an error handling the file (e.g., saving to disk).
+     * @param language optional ISO-639-1 code (e.g. "en"); Whisper auto-detects when omitted
      */
     @PostMapping
-    public ResponseEntity<String> transcribeAudio(@RequestParam("file") MultipartFile file) throws IOException {
+    public TranscriptionResponse transcribe(@RequestParam("file") MultipartFile file,
+                                            @RequestParam(required = false) String language) throws IOException {
+        if (file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uploaded file is empty.");
+        }
+        String extension = StringUtils.getFilenameExtension(file.getOriginalFilename());
+        if (extension == null || !SUPPORTED_EXTENSIONS.contains(extension.toLowerCase(Locale.ROOT))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Unsupported file type. Supported: " + String.join(", ", SUPPORTED_EXTENSIONS));
+        }
 
-        // --- 1. File Handling: Save the incoming file to a temporary location ---
-        File tempFile = File.createTempFile("audio", ".wav");
-        file.transferTo(tempFile);
+        // Whisper detects the audio format from the file extension, so keep the original one.
+        Path tempFile = Files.createTempFile("audio-", "." + extension.toLowerCase(Locale.ROOT));
+        try {
+            file.transferTo(tempFile);
+            var options = OpenAiAudioTranscriptionOptions.builder()
+                    .language(language)
+                    .temperature(0f)
+                    .build();
+            var response = transcriptionModel.call(
+                    new AudioTranscriptionPrompt(new FileSystemResource(tempFile), options));
+            return new TranscriptionResponse(response.getResult().getOutput());
+        } finally {
+            Files.deleteIfExists(tempFile);
+        }
+    }
 
-        // --- 2. Configure Transcription Options (OpenAI Whisper Model) ---
-        // We only set options here that are NOT defined in application.properties or
-        // are dynamic to this specific call (like language and temperature).
-        OpenAiAudioTranscriptionOptions transcriptionOptions = OpenAiAudioTranscriptionOptions.builder()
-                // Removed the hardcoded 'TEXT' response format.
-                // This call now respects the 'response-format=json' setting from your config.
-                .language("en") // Specify the language of the audio (helps with accuracy)
-                .temperature(0f) // Set a low temperature for deterministic, accurate transcription
-                .build();
-
-        // --- 3. Prepare the Audio Resource for the AI Model ---
-        // The AI framework expects the audio file to be wrapped in a Resource object.
-        var audioFile = new FileSystemResource(tempFile);
-
-        // --- 4. Create the Final Prompt and Call the Model ---
-        // The prompt bundles the audio file and the configuration options.
-        AudioTranscriptionPrompt transcriptionRequest = new AudioTranscriptionPrompt(audioFile, transcriptionOptions);
-
-        // Execute the transcription call to the OpenAI API
-        AudioTranscriptionResponse response = transcriptionModel.call(transcriptionRequest);
-
-        // --- 5. Clean Up and Return Result ---
-        tempFile.delete(); // CRITICAL: Delete the temporary file from the server's disk
-
-        // Since the configuration sets response-format=json, the output will be a JSON string.
-        // We return the raw string output to the client.
-        return new ResponseEntity<>(response.getResult().getOutput(), HttpStatus.OK);
-
+    @ExceptionHandler({NonTransientAiException.class, TransientAiException.class, RestClientException.class})
+    ProblemDetail handleTranscriptionFailure(RuntimeException e) {
+        log.error("Transcription request to OpenAI failed", e);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY,
+                "The transcription service failed. Please try again.");
     }
 }
