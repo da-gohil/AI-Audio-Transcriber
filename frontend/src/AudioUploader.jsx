@@ -18,11 +18,15 @@ function validate(file) {
   return null;
 }
 
+const formatSize = (bytes) =>
+  bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
 export default function AudioUploader() {
   const [file, setFile] = useState(null);
   const [transcript, setTranscript] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [copyLabel, setCopyLabel] = useState("Copy");
 
   const handleFileChange = (e) => {
     const selected = e.target.files[0] ?? null;
@@ -49,43 +53,101 @@ export default function AudioUploader() {
     }
   };
 
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(transcript);
+      setCopyLabel("Copied");
+    } catch {
+      // The Clipboard API is missing on plain-HTTP origins and can be blocked by the browser.
+      setCopyLabel("Copy failed");
+    }
+    setTimeout(() => setCopyLabel("Copy"), 2000);
+  };
+
+  const handleDownload = () => {
+    const url = URL.createObjectURL(new Blob([transcript], { type: "text/plain" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${file.name.replace(/\.[^.]+$/, "")}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <main className="simple-app-container">
-      <h1>Audio to Text Transcriber</h1>
+    <>
+      <header className="topbar">
+        <span className="wordmark">Transcribe</span>
+      </header>
 
-      <div className="file-input-wrapper">
-        <label htmlFor="audio-file">Audio file (max {MAX_FILE_SIZE_MB} MB)</label>
-        <input id="audio-file" type="file" accept={ACCEPT} onChange={handleFileChange} disabled={loading} />
-      </div>
+      <main className="page">
+        <h1>Turn audio into text.</h1>
+        <p className="lede">Upload a recording and get a transcript back in seconds, powered by OpenAI Whisper.</p>
 
-      <button
-        onClick={handleTranscribe}
-        disabled={loading || !file}
-        className="transcribe-button-simple"
-      >
-        {loading ? "Transcribing..." : "Upload and Transcribe"}
-      </button>
+        <section className="panel">
+          <input
+            id="audio-file"
+            className="visually-hidden"
+            type="file"
+            accept={ACCEPT}
+            onChange={handleFileChange}
+            disabled={loading}
+          />
+          <label htmlFor="audio-file" className="file-picker">
+            <span className="file-picker-title">
+              <span className="visually-hidden">Audio file: </span>
+              {file ? file.name : "Choose an audio file"}
+            </span>
+            <span className="file-picker-hint">
+              {file
+                ? `${formatSize(file.size)} · Click to change`
+                : `MP3, WAV, M4A, FLAC and more · up to ${MAX_FILE_SIZE_MB} MB`}
+            </span>
+          </label>
 
-      {file && (
-        <p className="file-name-display">
-          File selected: <strong>{file.name}</strong>
-        </p>
-      )}
+          {error && (
+            <p role="alert" className="error-message">
+              {error}
+            </p>
+          )}
 
-      {error && (
-        <p role="alert" className="error-message">
-          {error}
-        </p>
-      )}
+          <button className="primary-button" onClick={handleTranscribe} disabled={loading || !file}>
+            {loading && <span className="spinner" aria-hidden="true" />}
+            {loading ? "Transcribing..." : "Transcribe"}
+          </button>
+        </section>
 
-      <h2 className="result-title-simple">Transcription Result</h2>
-      <div className="transcript-box-simple" aria-live="polite">
-        {transcript === null ? (
-          <span className="placeholder">The transcript will appear here.</span>
-        ) : (
-          transcript || <span className="placeholder">(No speech detected)</span>
-        )}
-      </div>
-    </main>
+        <section className="panel" aria-labelledby="transcript-title" aria-busy={loading}>
+          <div className="result-header">
+            <h2 id="transcript-title">Transcript</h2>
+            {transcript && (
+              <div className="actions">
+                <button className="secondary-button" onClick={handleCopy}>
+                  {copyLabel}
+                </button>
+                <button className="secondary-button" onClick={handleDownload}>
+                  Download .txt
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="transcript" aria-live="polite">
+            {loading ? (
+              <div className="skeleton" aria-label="Transcribing">
+                <span />
+                <span />
+                <span />
+              </div>
+            ) : transcript === null ? (
+              <span className="placeholder">Your transcript will appear here.</span>
+            ) : (
+              transcript || <span className="placeholder">(No speech detected)</span>
+            )}
+          </div>
+        </section>
+
+        <p className="footnote">Uploads are deleted from the server as soon as the transcript is ready.</p>
+      </main>
+    </>
   );
 }

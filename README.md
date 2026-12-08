@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/da-gohil/AI-Audio-Transcriber/actions/workflows/ci.yml/badge.svg)](https://github.com/da-gohil/AI-Audio-Transcriber/actions/workflows/ci.yml)
 
-Upload an audio file in the browser and get a text transcript back, powered by OpenAI Whisper.
+Upload an audio file in the browser and get a text transcript back, powered by OpenAI Whisper. Copy it or download it as a `.txt` file.
+
+![Transcript result screen](docs/screenshot.png)
 
 ```
 React (Vite)  ── multipart POST /api/transcribe ──▶  Spring Boot  ──▶  OpenAI Whisper

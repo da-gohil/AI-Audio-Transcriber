@@ -13,7 +13,7 @@ afterEach(() => {
 const selectFile = (file) =>
   fireEvent.change(screen.getByLabelText(/audio file/i), { target: { files: [file] } });
 
-const transcribeButton = () => screen.getByRole("button", { name: /upload and transcribe/i });
+const transcribeButton = () => screen.getByRole("button", { name: /^transcribe$/i });
 
 describe("AudioUploader", () => {
   it("disables the button until a file is chosen", () => {
@@ -70,5 +70,58 @@ describe("AudioUploader", () => {
     fireEvent.click(transcribeButton());
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Uploaded file is empty.");
+  });
+
+  const transcribeClip = async () => {
+    axios.post.mockResolvedValue({ data: { text: "hello world" } });
+    render(<AudioUploader />);
+    selectFile(new File(["x"], "meeting.notes.mp3", { type: "audio/mpeg" }));
+    fireEvent.click(transcribeButton());
+    await screen.findByText("hello world");
+  };
+
+  it("copies the transcript to the clipboard", async () => {
+    const writeText = vi.fn().mockResolvedValue();
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    await transcribeClip();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith("hello world");
+    vi.unstubAllGlobals();
+  });
+
+  it("shows on the button when copying fails", async () => {
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
+    await transcribeClip();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+
+    expect(await screen.findByRole("button", { name: "Copy failed" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("downloads the transcript as a .txt named after the audio file", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:transcript");
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
+      expect(this.download).toBe("meeting.notes.txt");
+      expect(this.href).toBe("blob:transcript");
+    });
+    await transcribeClip();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download .txt" }));
+
+    expect(click).toHaveBeenCalledOnce();
+    expect(await URL.createObjectURL.mock.calls[0][0].text()).toBe("hello world");
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:transcript");
+  });
+
+  it("hides copy and download until there is a transcript", () => {
+    render(<AudioUploader />);
+    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download .txt" })).not.toBeInTheDocument();
   });
 });
