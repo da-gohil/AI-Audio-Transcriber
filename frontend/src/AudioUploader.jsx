@@ -1,5 +1,4 @@
 import { useState } from "react";
-import axios from "axios";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 const MAX_FILE_SIZE_MB = 25;
@@ -29,8 +28,10 @@ export default function AudioUploader() {
   const [copyLabel, setCopyLabel] = useState("Copy");
 
   const handleFileChange = (e) => {
-    const selected = e.target.files[0] ?? null;
-    const validationError = selected && validate(selected);
+    const selected = e.target.files[0];
+    // Some browsers clear the selection when the picker is cancelled; keep the current file and transcript.
+    if (!selected) return;
+    const validationError = validate(selected);
     setError(validationError ?? "");
     setFile(validationError ? null : selected);
     setTranscript(null);
@@ -44,10 +45,15 @@ export default function AudioUploader() {
     setError("");
     setTranscript(null);
     try {
-      const { data } = await axios.post(`${API_URL}/api/transcribe`, formData);
-      setTranscript(data.text);
-    } catch (err) {
-      setError(err.response?.data?.detail ?? "Could not reach the transcription server.");
+      const response = await fetch(`${API_URL}/api/transcribe`, { method: "POST", body: formData });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        setTranscript(data.text);
+      } else {
+        setError(data.detail ?? "Something went wrong on the server. Please try again.");
+      }
+    } catch {
+      setError("Could not reach the transcription server.");
     } finally {
       setLoading(false);
     }

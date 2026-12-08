@@ -80,7 +80,9 @@ class TranscriptionControllerTest {
     @Test
     void rejectsUnsupportedExtension() throws Exception {
         mockMvc.perform(multipart("/api/transcribe").file(audio("notes.txt", new byte[]{1})))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(
+                        "Unsupported file type. Supported: flac, m4a, mp3, mp4, mpeg, mpga, oga, ogg, wav, webm"));
 
         verify(transcriptionModel, never()).call(any(AudioTranscriptionPrompt.class));
     }

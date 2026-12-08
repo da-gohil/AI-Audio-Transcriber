@@ -23,8 +23,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 /** Transcribes uploaded audio files with OpenAI Whisper. */
 @RestController
@@ -32,8 +32,8 @@ import java.util.Set;
 public class TranscriptionController {
 
     /** File types accepted by the Whisper API. */
-    static final Set<String> SUPPORTED_EXTENSIONS =
-            Set.of("flac", "m4a", "mp3", "mp4", "mpeg", "mpga", "oga", "ogg", "wav", "webm");
+    static final List<String> SUPPORTED_EXTENSIONS =
+            List.of("flac", "m4a", "mp3", "mp4", "mpeg", "mpga", "oga", "ogg", "wav", "webm");
 
     private static final Logger log = LoggerFactory.getLogger(TranscriptionController.class);
 

@@ -13,7 +13,7 @@ React (Vite)  ── multipart POST /api/transcribe ──▶  Spring Boot  ─�
 
 | Part | Stack |
 |------|-------|
-| `frontend/` | React 19, Vite, Axios, Vitest + Testing Library |
+| `frontend/` | React 19, Vite, Vitest + Testing Library |
 | `backend/` | Java 25, Spring Boot 3.5, Spring AI 1.0 (OpenAI), JUnit 5 + MockMvc |
 
 ## Running locally

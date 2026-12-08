@@ -1,13 +1,16 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import axios from "axios";
 import AudioUploader from "./AudioUploader";
 
-vi.mock("axios");
+const fetchMock = vi.fn();
+const reply = (status, body) => ({ ok: status < 400, status, json: async () => body });
+
+beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const selectFile = (file) =>
@@ -30,32 +33,33 @@ describe("AudioUploader", () => {
   });
 
   it("uploads the file and shows the transcript", async () => {
-    axios.post.mockResolvedValue({ data: { text: "hello world" } });
+    fetchMock.mockResolvedValue(reply(200, { text: "hello world" }));
     render(<AudioUploader />);
     selectFile(new File(["x"], "clip.mp3", { type: "audio/mpeg" }));
     fireEvent.click(transcribeButton());
 
     expect(await screen.findByText("hello world")).toBeInTheDocument();
-    const [url, body] = axios.post.mock.calls[0];
+    const [url, { method, body }] = fetchMock.mock.calls[0];
     expect(url).toBe("http://localhost:8080/api/transcribe");
+    expect(method).toBe("POST");
     expect(body.get("file").name).toBe("clip.mp3");
   });
 
   it("locks the file input while transcribing", async () => {
     let finish;
-    axios.post.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    fetchMock.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     render(<AudioUploader />);
     selectFile(new File(["x"], "clip.mp3", { type: "audio/mpeg" }));
     fireEvent.click(transcribeButton());
 
     expect(screen.getByLabelText(/audio file/i)).toBeDisabled();
-    finish({ data: { text: "done" } });
+    finish(reply(200, { text: "done" }));
     expect(await screen.findByText("done")).toBeInTheDocument();
     expect(screen.getByLabelText(/audio file/i)).toBeEnabled();
   });
 
   it("says when no speech was detected", async () => {
-    axios.post.mockResolvedValue({ data: { text: "" } });
+    fetchMock.mockResolvedValue(reply(200, { text: "" }));
     render(<AudioUploader />);
     selectFile(new File(["x"], "silence.wav", { type: "audio/wav" }));
     fireEvent.click(transcribeButton());
@@ -64,7 +68,7 @@ describe("AudioUploader", () => {
   });
 
   it("shows the server's error detail", async () => {
-    axios.post.mockRejectedValue({ response: { data: { detail: "Uploaded file is empty." } } });
+    fetchMock.mockResolvedValue(reply(400, { detail: "Uploaded file is empty." }));
     render(<AudioUploader />);
     selectFile(new File(["x"], "clip.wav", { type: "audio/wav" }));
     fireEvent.click(transcribeButton());
@@ -72,8 +76,26 @@ describe("AudioUploader", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Uploaded file is empty.");
   });
 
+  it("says the server failed when an error has no detail", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 500, json: async () => Promise.reject(new SyntaxError()) });
+    render(<AudioUploader />);
+    selectFile(new File(["x"], "clip.wav", { type: "audio/wav" }));
+    fireEvent.click(transcribeButton());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong on the server.");
+  });
+
+  it("says the server is unreachable when the request fails", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    render(<AudioUploader />);
+    selectFile(new File(["x"], "clip.wav", { type: "audio/wav" }));
+    fireEvent.click(transcribeButton());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the transcription server.");
+  });
+
   const transcribeClip = async () => {
-    axios.post.mockResolvedValue({ data: { text: "hello world" } });
+    fetchMock.mockResolvedValue(reply(200, { text: "hello world" }));
     render(<AudioUploader />);
     selectFile(new File(["x"], "meeting.notes.mp3", { type: "audio/mpeg" }));
     fireEvent.click(transcribeButton());
@@ -89,7 +111,6 @@ describe("AudioUploader", () => {
 
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledWith("hello world");
-    vi.unstubAllGlobals();
   });
 
   it("shows on the button when copying fails", async () => {
@@ -100,7 +121,6 @@ describe("AudioUploader", () => {
 
     expect(await screen.findByRole("button", { name: "Copy failed" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    vi.unstubAllGlobals();
   });
 
   it("downloads the transcript as a .txt named after the audio file", async () => {
@@ -117,6 +137,15 @@ describe("AudioUploader", () => {
     expect(click).toHaveBeenCalledOnce();
     expect(await URL.createObjectURL.mock.calls[0][0].text()).toBe("hello world");
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:transcript");
+  });
+
+  it("keeps the file and transcript when the picker is cancelled", async () => {
+    await transcribeClip();
+
+    fireEvent.change(screen.getByLabelText(/audio file/i), { target: { files: [] } });
+
+    expect(screen.getByText("hello world")).toBeInTheDocument();
+    expect(screen.getByText("meeting.notes.mp3")).toBeInTheDocument();
   });
 
   it("hides copy and download until there is a transcript", () => {
